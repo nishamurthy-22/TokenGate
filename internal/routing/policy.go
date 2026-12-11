@@ -51,7 +51,8 @@ func (p *LeastRequests) Pick(healthy []*Backend) *Backend {
 	return pickMin(healthy, &p.offset, func(b *Backend) int64 { return b.OpenRequests.Load() })
 }
 
-// LeastTokens picks the backend with the fewest reserved tokens in flight.
+// LeastTokens picks the backend with the fewest remaining tokens in flight:
+// reserved tokens minus the tokens already streamed back.
 type LeastTokens struct {
 	offset atomic.Uint64
 }

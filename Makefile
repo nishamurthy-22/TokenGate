@@ -3,6 +3,7 @@
 
 COMPOSE_FILE := deploy/compose/docker-compose.yml
 COMPOSE      := docker compose -f $(COMPOSE_FILE)
+OLLAMA_COMPOSE := $(COMPOSE) -f deploy/compose/docker-compose.ollama.yml
 BIN          := bin
 PROFILE      ?= steady
 EXP          ?= exp1_scaling
@@ -10,7 +11,8 @@ LB_URL       ?= http://localhost:8080
 GATEWAYS     ?= 2
 
 # Passed through to Docker Compose (see docs/DESIGN.md, section 8).
-export GATEWAYS POLICY LIMITER FAIL_MODE HEALTH_CHECKS MAX_RETRIES QUOTAS_FILE CLOCK_SOURCE CLOCK_SKEW_MS
+export GATEWAYS POLICY LIMITER FAIL_MODE HEALTH_CHECKS MAX_RETRIES CIRCUIT_BREAKER BREAKER_FAILURE_THRESHOLD BREAKER_OPEN_MS QUOTAS_FILE CLOCK_SOURCE CLOCK_SKEW_MS
+export PROVIDER_BASE_URL PROVIDER_MODEL PROVIDER_TIMEOUT
 
 .DEFAULT_GOAL := help
 .PHONY: help tidy build test test-redis vet fmt fmt-check check run-gateway run-mock up down logs ps loadtest experiment clean
@@ -22,9 +24,10 @@ help: ## Show this help
 tidy: ## Download dependencies and update go.sum
 	go mod tidy
 
-build: ## Build gateway, mock backend and rlbench into ./bin
+build: ## Build gateway, mock backend, provider adapter and rlbench into ./bin
 	go build -o $(BIN)/gateway ./cmd/gateway
 	go build -o $(BIN)/mockbackend ./cmd/mockbackend
+	go build -o $(BIN)/provideradapter ./cmd/provideradapter
 	go build -o $(BIN)/rlbench ./cmd/rlbench
 
 test: ## Run all Go tests with the race detector
@@ -51,6 +54,9 @@ run-gateway: ## Run one gateway locally without Docker (needs Redis and backends
 run-mock: ## Run one mock backend locally without Docker
 	go run ./cmd/mockbackend
 
+run-provider: ## Run the Ollama/OpenAI-compatible adapter locally
+	go run ./cmd/provideradapter
+
 ## ---- Local system (Docker Compose) ----
 up: ## Start everything, e.g. make up GATEWAYS=4 POLICY=round_robin
 	$(COMPOSE) up -d --build --remove-orphans
@@ -64,6 +70,17 @@ logs: ## Follow logs of all containers
 
 ps: ## List running containers
 	$(COMPOSE) ps
+
+.PHONY: run-provider up-ollama down-ollama logs-ollama
+up-ollama: ## Start TokenGate against local Ollama (run `ollama serve` first)
+	$(OLLAMA_COMPOSE) up -d --build --remove-orphans
+	$(OLLAMA_COMPOSE) restart lb
+
+down-ollama: ## Stop the Ollama-backed TokenGate stack
+	$(OLLAMA_COMPOSE) down --remove-orphans
+
+logs-ollama: ## Follow Ollama-backed TokenGate container logs
+	$(OLLAMA_COMPOSE) logs -f gateway ollama-adapter lb
 
 ## ---- Load tests and experiments ----
 loadtest: ## Locust web UI on http://localhost:8089, e.g. make loadtest PROFILE=bursty

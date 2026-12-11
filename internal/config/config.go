@@ -118,19 +118,22 @@ func loadYAML(path string, v any) error {
 
 // Gateway holds all gateway settings.
 type Gateway struct {
-	ID           string
-	Port         string
-	Policy       string
-	Limiter      string
-	FailMode     string
-	RedisAddr    string
-	GatewayCount int
-	ClockSource  string
-	ClockSkew    time.Duration
-	BackendsFile string
-	QuotasFile   string
-	HealthChecks bool
-	MaxRetries   int
+	ID                      string
+	Port                    string
+	Policy                  string
+	Limiter                 string
+	FailMode                string
+	RedisAddr               string
+	GatewayCount            int
+	ClockSource             string
+	ClockSkew               time.Duration
+	BackendsFile            string
+	QuotasFile              string
+	HealthChecks            bool
+	MaxRetries              int
+	CircuitBreaker          bool
+	BreakerFailureThreshold int
+	BreakerOpenTimeout      time.Duration
 }
 
 // LoadGateway reads gateway settings from environment variables.
@@ -143,19 +146,30 @@ func LoadGateway() Gateway {
 	if retries < 0 {
 		retries = 0
 	}
+	breakerThreshold := EnvInt("BREAKER_FAILURE_THRESHOLD", 5)
+	if breakerThreshold < 1 {
+		breakerThreshold = 5
+	}
+	breakerOpenMS := EnvInt("BREAKER_OPEN_MS", 10000)
+	if breakerOpenMS < 1 {
+		breakerOpenMS = 10000
+	}
 	return Gateway{
-		ID:           Env("GATEWAY_ID", Hostname()),
-		Port:         Env("PORT", "8000"),
-		Policy:       Env("POLICY", "least_tokens"),
-		Limiter:      Env("LIMITER", "redis"),
-		FailMode:     Env("FAIL_MODE", "fail_closed"),
-		RedisAddr:    Env("REDIS_ADDR", "redis:6379"),
-		GatewayCount: count,
-		ClockSource:  Env("CLOCK_SOURCE", "redis"),
-		ClockSkew:    time.Duration(EnvInt("CLOCK_SKEW_MS", 0)) * time.Millisecond,
-		BackendsFile: Env("BACKENDS_FILE", "configs/backends.yaml"),
-		QuotasFile:   Env("QUOTAS_FILE", "configs/quotas.yaml"),
-		HealthChecks: EnvBool("HEALTH_CHECKS", true),
-		MaxRetries:   retries,
+		ID:                      Env("GATEWAY_ID", Hostname()),
+		Port:                    Env("PORT", "8000"),
+		Policy:                  Env("POLICY", "least_tokens"),
+		Limiter:                 Env("LIMITER", "redis"),
+		FailMode:                Env("FAIL_MODE", "fail_closed"),
+		RedisAddr:               Env("REDIS_ADDR", "redis:6379"),
+		GatewayCount:            count,
+		ClockSource:             Env("CLOCK_SOURCE", "redis"),
+		ClockSkew:               time.Duration(EnvInt("CLOCK_SKEW_MS", 0)) * time.Millisecond,
+		BackendsFile:            Env("BACKENDS_FILE", "configs/backends.yaml"),
+		QuotasFile:              Env("QUOTAS_FILE", "configs/quotas.yaml"),
+		HealthChecks:            EnvBool("HEALTH_CHECKS", true),
+		MaxRetries:              retries,
+		CircuitBreaker:          EnvBool("CIRCUIT_BREAKER", true),
+		BreakerFailureThreshold: breakerThreshold,
+		BreakerOpenTimeout:      time.Duration(breakerOpenMS) * time.Millisecond,
 	}
 }

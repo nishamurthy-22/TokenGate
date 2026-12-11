@@ -139,7 +139,11 @@ func (s *Server) handleCompletion(w http.ResponseWriter, r *http.Request) {
 			status = "stream_error"
 			return
 		}
-		if err := api.WriteEvent(w, api.TokenEvent{Token: tokenText(i), Index: i}); err != nil {
+		text := tokenText(i)
+		if i > 0 {
+			text = " " + text
+		}
+		if err := api.WriteEvent(w, api.TokenEvent{Token: text, Index: i}); err != nil {
 			status = "cancelled"
 			return
 		}

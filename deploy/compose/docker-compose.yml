@@ -50,6 +50,9 @@ services:
       GATEWAY_COUNT: ${GATEWAYS:-2}
       HEALTH_CHECKS: ${HEALTH_CHECKS:-true}
       MAX_RETRIES: ${MAX_RETRIES:-1}
+      CIRCUIT_BREAKER: ${CIRCUIT_BREAKER:-true}
+      BREAKER_FAILURE_THRESHOLD: ${BREAKER_FAILURE_THRESHOLD:-5}
+      BREAKER_OPEN_MS: ${BREAKER_OPEN_MS:-10000}
       CLOCK_SOURCE: ${CLOCK_SOURCE:-redis}
       CLOCK_SKEW_MS: ${CLOCK_SKEW_MS:-0}
       QUOTAS_FILE: ${QUOTAS_FILE:-configs/quotas.yaml}
@@ -86,6 +89,8 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      # Avoid stale cookies from other local Grafana instances forcing /login.
+      GF_SECURITY_COOKIE_NAME: tokengate_grafana_session
     volumes:
       - ../../observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro

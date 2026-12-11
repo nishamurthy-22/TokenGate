@@ -4,6 +4,7 @@ package routing
 
 import (
 	"sync/atomic"
+	"time"
 
 	"github.com/nishamurthy-22/TokenGate/internal/config"
 )
@@ -16,13 +17,41 @@ type Backend struct {
 	OpenRequests      atomic.Int64
 	OutstandingTokens atomic.Int64
 	healthy           atomic.Bool
+	breaker           *CircuitBreaker
 }
 
-// Healthy reports whether the backend may receive traffic.
+// Healthy reports whether the backend passes active health checks. The circuit
+// breaker is a separate routing gate.
 func (b *Backend) Healthy() bool { return b.healthy.Load() }
 
 // SetHealthy marks the backend healthy or unhealthy.
 func (b *Backend) SetHealthy(v bool) { b.healthy.Store(v) }
+
+// ConfigureCircuitBreaker enables request-failure protection for this backend.
+func (b *Backend) ConfigureCircuitBreaker(threshold int, openFor time.Duration) {
+	b.breaker = NewCircuitBreaker(threshold, openFor)
+}
+
+// BreakerState returns the current breaker state. A backend without a breaker
+// is always considered closed.
+func (b *Backend) BreakerState() BreakerState {
+	if b.breaker == nil {
+		return BreakerClosed
+	}
+	return b.breaker.State()
+}
+
+// Acquire reserves permission to send one request to this backend.
+func (b *Backend) Acquire() (*BreakerPermit, bool) {
+	if b.breaker == nil {
+		return &BreakerPermit{}, true
+	}
+	return b.breaker.Acquire()
+}
+
+func (b *Backend) available() bool {
+	return b.breaker == nil || b.breaker.Available()
+}
 
 // Pool is the fixed set of backends a gateway can route to.
 type Pool struct {
@@ -45,11 +74,19 @@ func (p *Pool) All() []*Backend {
 	return p.backends
 }
 
-// Healthy returns healthy backends whose IDs are not in exclude.
+// ConfigureCircuitBreakers enables one independent breaker per backend.
+func (p *Pool) ConfigureCircuitBreakers(threshold int, openFor time.Duration) {
+	for _, b := range p.backends {
+		b.ConfigureCircuitBreaker(threshold, openFor)
+	}
+}
+
+// Healthy returns backends that pass active health checks, are allowed by the
+// circuit breaker, and are not in exclude.
 func (p *Pool) Healthy(exclude map[string]bool) []*Backend {
 	out := make([]*Backend, 0, len(p.backends))
 	for _, b := range p.backends {
-		if b.Healthy() && !exclude[b.ID] {
+		if b.Healthy() && b.available() && !exclude[b.ID] {
 			out = append(out, b)
 		}
 	}

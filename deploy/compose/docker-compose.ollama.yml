@@ -1,0 +1,21 @@
+# Use with the base file through `make up-ollama`.
+services:
+  ollama-adapter:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.provideradapter
+    environment:
+      PROVIDER_ID: ollama
+      PROVIDER_BASE_URL: ${PROVIDER_BASE_URL:-http://host.docker.internal:11434/v1}
+      PROVIDER_MODEL: ${PROVIDER_MODEL:-llama3.2:3b}
+      PROVIDER_TIMEOUT: ${PROVIDER_TIMEOUT:-10m}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "9100:9000"
+
+  gateway:
+    environment:
+      BACKENDS_FILE: configs/backends-ollama.yaml
+    depends_on:
+      - ollama-adapter

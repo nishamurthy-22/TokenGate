@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/nishamurthy-22/TokenGate/internal/api"
 	"github.com/nishamurthy-22/TokenGate/internal/config"
@@ -214,6 +216,64 @@ func TestNoRetryGivesBackendError(t *testing.T) {
 	readStream(t, second)
 }
 
+func TestCircuitBreakerStopsRoutingToFailingBackend(t *testing.T) {
+	bad, good := startMock(t, "bad"), startMock(t, "good")
+	breakMock(t, bad)
+	gw := startGateway(t, []*httptest.Server{bad, good}, ratelimit.Noop{}, bigQuota,
+		func(c *config.Gateway) {
+			c.MaxRetries = 0
+			c.CircuitBreaker = true
+			c.BreakerFailureThreshold = 2
+			c.BreakerOpenTimeout = time.Hour
+		})
+
+	for i := 0; i < 4; i++ {
+		resp := chat(t, gw.URL, "app", body5)
+		if i%2 == 0 {
+			if resp.StatusCode != http.StatusBadGateway || errorCode(t, resp) != api.ErrBackendError {
+				t.Fatalf("request %d: expected failed backend, got %d", i, resp.StatusCode)
+			}
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("request %d: expected healthy backend, got %d", i, resp.StatusCode)
+		}
+		readStream(t, resp)
+	}
+
+	// The two failures open b0's breaker. Round robin would otherwise choose
+	// b0 here, so a successful b1 response proves that b0 was removed.
+	resp := chat(t, gw.URL, "app", body5)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("after breaker opened: status %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get(api.HeaderBackendID); got != "b1" {
+		t.Fatalf("after breaker opened: backend=%s, want b1", got)
+	}
+	readStream(t, resp)
+}
+
+func TestOpenCircuitReturnsNoBackend(t *testing.T) {
+	bad := startMock(t, "bad")
+	breakMock(t, bad)
+	gw := startGateway(t, []*httptest.Server{bad}, ratelimit.Noop{}, bigQuota,
+		func(c *config.Gateway) {
+			c.MaxRetries = 0
+			c.CircuitBreaker = true
+			c.BreakerFailureThreshold = 1
+			c.BreakerOpenTimeout = time.Hour
+		})
+
+	first := chat(t, gw.URL, "app", body5)
+	if first.StatusCode != http.StatusBadGateway || errorCode(t, first) != api.ErrBackendError {
+		t.Fatalf("first request: expected 502 backend_error, got %d", first.StatusCode)
+	}
+	second := chat(t, gw.URL, "app", body5)
+	if second.StatusCode != http.StatusServiceUnavailable || errorCode(t, second) != api.ErrNoBackend {
+		t.Fatalf("open circuit: expected 503 no_backend, got %d", second.StatusCode)
+	}
+}
+
 type downLimiter struct{}
 
 func (downLimiter) Reserve(context.Context, string, string, int) (bool, error) {
@@ -242,5 +302,64 @@ func TestFailModes(t *testing.T) {
 			t.Fatalf("%s: expected 200, got %d", mode, resp.StatusCode)
 		}
 		readStream(t, resp)
+	}
+}
+
+func TestOutstandingTokensCountRemainingWork(t *testing.T) {
+	release := make(chan struct{})
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api.SetSSEHeaders(w.Header())
+		w.WriteHeader(http.StatusOK)
+		for i := 0; i < 3; i++ {
+			_ = api.WriteEvent(w, api.TokenEvent{Token: "t", Index: i})
+		}
+		<-release
+		_ = api.WriteEvent(w, api.FinalEvent{Done: true, Usage: api.Usage{PromptTokens: 1, CompletionTokens: 3}})
+	}))
+	t.Cleanup(backend.Close)
+
+	pool := routing.NewPool([]config.BackendConfig{{ID: "b0", URL: backend.URL}})
+	policy, err := routing.NewPolicy("least_tokens")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Gateway{ID: "gw-test", FailMode: "fail_closed", GatewayCount: 1}
+	g, err := New(cfg, bigQuota, pool, policy, ratelimit.Noop{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := httptest.NewServer(g.Handler())
+	t.Cleanup(gw.Close)
+	// Registered last so it runs first: a failed test never leaves the backend blocked.
+	t.Cleanup(unblock)
+
+	// "hi" is estimated as 1 prompt token, so the reservation is 1 + 10 = 11.
+	resp := chat(t, gw.URL, "app", `{"messages":[{"role":"user","content":"hi"}],"max_tokens":10}`)
+	defer resp.Body.Close()
+	reader := api.NewEventReader(resp.Body)
+	for i := 0; i < 3; i++ {
+		if _, err := reader.Next(); err != nil {
+			t.Fatalf("token %d: %v", i, err)
+		}
+	}
+
+	b := pool.All()[0]
+	if got := b.OutstandingTokens.Load(); got != 8 {
+		t.Fatalf("outstanding tokens after 3 streamed tokens = %d, want 8", got)
+	}
+
+	unblock()
+	if _, err := reader.Next(); err != nil {
+		t.Fatalf("final event: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for b.OutstandingTokens.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := b.OutstandingTokens.Load(); got != 0 {
+		t.Fatalf("outstanding tokens after the request = %d, want 0", got)
 	}
 }
