@@ -41,6 +41,9 @@ jobs:
       - name: Test
         run: go test -race ./...
 
+      - name: Test experiment analysis
+        run: python3 -m unittest discover -s experiments -p 'test_*.py'
+
   compose:
     name: Validate Docker Compose file
     runs-on: ubuntu-latest

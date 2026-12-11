@@ -90,6 +90,25 @@ make experiment EXP=exp4_faults      # backend failure with and without health c
 
 Results are saved under `experiments/<experiment>/results/`.
 
+Locust records `POST`, `TTFT`, and `FULL` events for each logical request. Use
+the included summarizer instead of Locust's `Aggregated` row, which combines
+all three event types and therefore overcounts requests:
+
+```bash
+# One or more individual runs
+python3 experiments/summarize.py \
+  experiments/exp2_routing/results/round_robin_stats.csv
+
+# Mean and sample standard deviation across repeated runs of one configuration
+python3 experiments/summarize.py --average-label round-robin \
+  results/round_robin_run1_stats.csv \
+  results/round_robin_run2_stats.csv \
+  results/round_robin_run3_stats.csv
+```
+
+The summary uses `POST` for real request throughput and failures, `TTFT` for
+time to first token, and `FULL` for complete-response latency.
+
 ## How we work
 
 - One branch per task, named `area/short-description` (for example `infra/mock-backend`).

@@ -33,6 +33,10 @@ build: ## Build gateway, mock backend, provider adapter and rlbench into ./bin
 test: ## Run all Go tests with the race detector
 	go test -race ./...
 
+.PHONY: test-python
+test-python: ## Run experiment-analysis unit tests
+	python3 -m unittest discover -s experiments -p 'test_*.py'
+
 test-redis: ## Also run the Redis tests (starts Redis with Docker Compose)
 	$(COMPOSE) up -d redis
 	TOKENGATE_TEST_REDIS=localhost:6379 go test -race ./...
@@ -46,7 +50,7 @@ fmt: ## Format all Go code
 fmt-check: ## Fail if any Go file is not formatted (same check as CI)
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "Not formatted:"; echo "$$out"; exit 1; fi
 
-check: fmt-check vet test ## Everything CI runs: format check, vet, tests
+check: fmt-check vet test test-python ## Everything CI runs: format check, vet, tests
 
 run-gateway: ## Run one gateway locally without Docker (needs Redis and backends)
 	go run ./cmd/gateway
