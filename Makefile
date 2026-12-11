@@ -33,6 +33,10 @@ build: ## Build gateway, mock backend, provider adapter and rlbench into ./bin
 test: ## Run all Go tests with the race detector
 	go test -race ./...
 
+.PHONY: test-python
+test-python: ## Run experiment-analysis unit tests
+	python3 -m unittest discover -s experiments -p 'test_*.py'
+
 test-redis: ## Also run the Redis tests (starts Redis with Docker Compose)
 	$(COMPOSE) up -d redis
 	TOKENGATE_TEST_REDIS=localhost:6379 go test -race ./...
@@ -46,7 +50,7 @@ fmt: ## Format all Go code
 fmt-check: ## Fail if any Go file is not formatted (same check as CI)
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "Not formatted:"; echo "$$out"; exit 1; fi
 
-check: fmt-check vet test ## Everything CI runs: format check, vet, tests
+check: fmt-check vet test test-python ## Everything CI runs: format check, vet, tests
 
 run-gateway: ## Run one gateway locally without Docker (needs Redis and backends)
 	go run ./cmd/gateway
@@ -86,7 +90,12 @@ logs-ollama: ## Follow Ollama-backed TokenGate container logs
 loadtest: ## Locust web UI on http://localhost:8089, e.g. make loadtest PROFILE=bursty
 	PROFILE=$(PROFILE) locust -f loadtest/locustfile.py --host $(LB_URL)
 
-experiment: ## Run an experiment, e.g. make experiment EXP=exp2_routing
+# Experiment settings passed through to the experiment scripts.
+export USERS SPAWN_RATE DURATION REPETITIONS RUN_ID RESULTS_ROOT LOADS REPLICAS PROFILES POLICIES WORKERS FAIL_AT_SECONDS RECOVER_AFTER_SECONDS
+export BURST_BASE_USERS BURST_PEAK_USERS BURST_PERIOD_SECONDS BURST_DURATION_SECONDS
+export GATEWAY_CPUS SCALING_TOKENS_PER_SEC SCALING_TTFT_MS PROMETHEUS_URL
+
+experiment: ## Run a repeatable experiment, e.g. make experiment EXP=exp2_routing
 	bash experiments/run_experiment.sh $(EXP)
 
 clean: ## Remove build output

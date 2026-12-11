@@ -1,32 +1,45 @@
 #!/usr/bin/env bash
-# Fault tolerance: the slow backend fails 30 s into a 90 s run and recovers
-# 30 s later. Run twice:
-#   baseline   no health checks, no retries
-#   resilient  health checks and one retry
+# Backend failure comparison, repeated without and with resilience features.
 set -euo pipefail
 source "$(dirname "$0")/../lib.sh"
-RESULTS="$ROOT/experiments/exp4_faults/results"
-mkdir -p "$RESULTS"
-
-export LIMITER=none POLICY=round_robin GATEWAYS="${GATEWAYS:-2}" DURATION=90s
+export LIMITER=none POLICY=round_robin GATEWAYS="${GATEWAYS:-2}" DURATION="${DURATION:-90s}"
+export CASES="baseline:health=false,retries=0,breaker=false;resilient:health=true,retries=1,breaker=true"
+FAIL_AT_SECONDS="${FAIL_AT_SECONDS:-30}"
+RECOVER_AFTER_SECONDS="${RECOVER_AFTER_SECONDS:-30}"
+export FAIL_AT_SECONDS RECOVER_AFTER_SECONDS
+init_experiment exp4_faults
+enable_cleanup
 
 run_case() {
   local name="$1"
-  echo "=== $name (health checks=$HEALTH_CHECKS, retries=$MAX_RETRIES) ==="
+  local health_checks="$2"
+  local retries="$3"
+  local breaker="$4"
+  local repetition="$5"
+  local prefix="$RUN_ROOT/$name/run-$(printf '%02d' "$repetition")"
+  export HEALTH_CHECKS="$health_checks" MAX_RETRIES="$retries" CIRCUIT_BREAKER="$breaker"
+
+  echo "=== $name repetition $repetition/$REPETITIONS (health=$health_checks retries=$retries breaker=$breaker) ==="
   start_system
-  run_locust "$RESULTS/$name" --csv-full-history &
-  local locust_pid=$!
-  sleep 30
+  run_locust "$prefix" --csv-full-history &
+  LOCUST_PID=$!
+  sleep "$FAIL_AT_SECONDS"
   echo "Injecting failure into backend-slow"
   curl -s -X POST "http://localhost:9002/admin/fail?mode=error" >/dev/null || true
-  sleep 30
+  sleep "$RECOVER_AFTER_SECONDS"
   echo "Recovering backend-slow"
   curl -s -X POST "http://localhost:9002/admin/recover" >/dev/null || true
-  wait "$locust_pid" || true
+  wait "$LOCUST_PID"
+  LOCUST_PID=""
   stop_system
 }
 
-HEALTH_CHECKS=false MAX_RETRIES=0 run_case baseline
-HEALTH_CHECKS=true MAX_RETRIES=1 run_case resilient
+mkdir -p "$RUN_ROOT/baseline" "$RUN_ROOT/resilient"
+for repetition in $(seq 1 "$REPETITIONS"); do
+  run_case baseline false 0 false "$repetition"
+  run_case resilient true 1 true "$repetition"
+done
 
-python3 "$ROOT/experiments/summarize.py" "$RESULTS"/baseline_stats.csv "$RESULTS"/resilient_stats.csv
+append_summary baseline "$RUN_ROOT/baseline"
+append_summary resilient "$RUN_ROOT/resilient"
+analyze_experiment

@@ -1,23 +1,28 @@
 #!/usr/bin/env bash
-# Rate-limit correctness: how far the naive (non-atomic) limiter and the atomic
-# Redis limiter overshoot the quota when many clients reserve at once.
+# Rate-limit correctness under concurrent reservations. The benchmark itself
+# performs REPETITIONS runs for every worker/limiter combination.
 set -euo pipefail
 source "$(dirname "$0")/../lib.sh"
-RESULTS="$ROOT/experiments/exp3_ratelimit/results"
-mkdir -p "$RESULTS"
-OUT="$RESULTS/overshoot.csv"
+WORKERS="${WORKERS:-1 10 50 100}"
+export WORKERS
+unset USERS GATEWAYS
+init_experiment exp3_ratelimit
+enable_cleanup
 
+OUT="$RUN_ROOT/overshoot.csv"
 compose up -d redis
+SYSTEM_STARTED=true
 sleep 2
 
 header=true
 : > "$OUT"
-for w in ${WORKERS:-1 10 50 100}; do
-  echo "=== $w concurrent clients ==="
-  (cd "$ROOT" && go run ./cmd/rlbench -redis localhost:6379 -workers "$w" -runs "${RUNS:-3}" \
-    -limiters naive,redis -header="$header") | tee -a "$OUT"
+for workers in $WORKERS; do
+  echo "=== $workers concurrent clients ==="
+  (cd "$ROOT" && go run ./cmd/rlbench -redis localhost:6379 -workers "$workers" \
+    -runs "$REPETITIONS" -limiters naive,redis -header="$header") | tee -a "$OUT"
   header=false
 done
 
-compose stop redis
-echo "Results written to $OUT"
+stop_system
+python3 "$ROOT/experiments/analyze_runs.py" "$RUN_ROOT"
+echo "Results: $OUT"

@@ -9,6 +9,7 @@ Choose a workload with the PROFILE environment variable:
   steady        mostly light traffic (default)
   heavy_tenant  heavy-batch dominates, to test fairness
   bursty        users jump from 20 to 100 for 10 s every 30 s
+  stress        steady mix with no think time, for the scaling experiment
 
 Besides Locust's normal POST rows (time until response headers), every
 request records two extra rows:
@@ -20,7 +21,7 @@ import json
 import os
 import time
 
-from locust import HttpUser, LoadTestShape, between, events, task
+from locust import HttpUser, LoadTestShape, between, constant, events, task
 
 PROFILE = os.getenv("PROFILE", "steady")
 PROMPT = "Please answer this question about distributed systems in detail. " * 4
@@ -30,6 +31,7 @@ WEIGHTS = {
     "steady": (6, 3, 1),
     "heavy_tenant": (2, 2, 6),
     "bursty": (6, 3, 1),
+    "stress": (6, 3, 1),
 }
 if PROFILE not in WEIGHTS:
     raise SystemExit(f"Unknown PROFILE {PROFILE!r}; use one of {sorted(WEIGHTS)}")
@@ -126,17 +128,32 @@ class HeavyBatch(TenantUser):
     wait_time = between(0.1, 0.5)
 
 
+if PROFILE == "stress":
+    # No think time: every user sends its next request as soon as the last one ends.
+    for user_class in (SupportBot, Summarizer, HeavyBatch):
+        user_class.wait_time = constant(0)
+
+
 if PROFILE == "bursty":
 
     class BurstShape(LoadTestShape):
-        """20 users, jumping to 100 users for 10 s out of every 30 s."""
+        """Configurable baseline with a periodic higher-load burst."""
 
         duration = float(os.getenv("DURATION_SECONDS", "180"))
+        base_users = int(os.getenv("BURST_BASE_USERS", "20"))
+        peak_users = int(os.getenv("BURST_PEAK_USERS", "100"))
+        period = float(os.getenv("BURST_PERIOD_SECONDS", "30"))
+        burst_duration = float(os.getenv("BURST_DURATION_SECONDS", "10"))
+
+        if period <= 0 or burst_duration <= 0 or burst_duration > period:
+            raise SystemExit("burst duration must be > 0 and <= burst period")
+        if base_users < 1 or peak_users < base_users:
+            raise SystemExit("burst users must satisfy peak >= base >= 1")
 
         def tick(self):
             t = self.get_run_time()
             if t > self.duration:
                 return None
-            if t % 30 >= 20:
-                return (100, 100)
-            return (20, 50)
+            if t % self.period >= self.period - self.burst_duration:
+                return (self.peak_users, self.peak_users)
+            return (self.base_users, self.peak_users)
