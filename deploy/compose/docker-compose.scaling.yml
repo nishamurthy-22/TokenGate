@@ -1,0 +1,24 @@
+# Overlay for the scaling experiment (experiments/exp1_scaling/run.sh).
+# Fast mock backends with plenty of slots, so the backends are not the
+# bottleneck, and a CPU limit per gateway, so one gateway saturates at a
+# request rate a single load generator can reach.
+services:
+  backend-fast:
+    environment:
+      TOKENS_PER_SEC: ${SCALING_TOKENS_PER_SEC:-2000}
+      TTFT_MS: ${SCALING_TTFT_MS:-5}
+      MAX_CONCURRENCY: 1024
+      MAX_QUEUE: 4096
+
+  backend-slow:
+    environment:
+      TOKENS_PER_SEC: ${SCALING_TOKENS_PER_SEC:-2000}
+      TTFT_MS: ${SCALING_TTFT_MS:-5}
+      MAX_CONCURRENCY: 1024
+      MAX_QUEUE: 4096
+
+  gateway:
+    deploy:
+      resources:
+        limits:
+          cpus: "${GATEWAY_CPUS:-0.25}"

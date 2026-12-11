@@ -13,11 +13,23 @@ make experiment EXP=exp1_scaling
 
 | Experiment | Default comparison | Duration and repetitions |
 |---|---|---|
-| `exp1_scaling` | loads 50, 100, 200 × gateway replicas 1, 2, 4, 8 | 60 seconds × 3 |
+| `exp1_scaling` | loads 100, 200, 400 × gateway replicas 1, 2, 4, 8 (stress profile, CPU limit per gateway) | 60 seconds × 3 |
 | `exp2_routing` | steady, heavy-tenant, bursty × round-robin, least-requests, least-tokens | 60 seconds × 3 |
 | `exp3_ratelimit` | 1, 10, 50, 100 workers × naive and atomic Redis | 3 benchmark runs |
 | `exp4_faults` | baseline vs health checks + retry + circuit breaker | 90 seconds × 3 |
 | `exp5_infra_faults` | one gateway killed; Redis outage with fail-closed/open/local | 60 seconds × 3 |
+
+The scaling experiment is set up so that a single gateway is the bottleneck
+before anything else: the `stress` Locust profile has no think time,
+`deploy/compose/docker-compose.scaling.yml` makes the mock backends fast
+(`SCALING_TOKENS_PER_SEC`, default 2000; `SCALING_TTFT_MS`, default 5) and limits
+each gateway container to `GATEWAY_CPUS` (default 0.25), and Locust forks
+`LOCUST_PROCESSES` workers (default 4; 0 turns this off, and it is not
+available on native Windows). After every run the script reads each gateway's
+CPU use from Prometheus into `gateway_cpu.csv`, and `summary.md` gets a
+"Gateway CPU" table. A valid scaling result needs the one-gateway runs at or
+near 100% utilization while throughput stops growing with load; if they are
+not, raise `LOADS` or `LOCUST_PROCESSES`, or lower `GATEWAY_CPUS`, and rerun.
 
 The fault experiment injects a backend failure after 30 seconds and recovers it
 30 seconds later. The baseline explicitly disables all three resilience

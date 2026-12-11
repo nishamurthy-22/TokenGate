@@ -9,6 +9,7 @@ Choose a workload with the PROFILE environment variable:
   steady        mostly light traffic (default)
   heavy_tenant  heavy-batch dominates, to test fairness
   bursty        users jump from 20 to 100 for 10 s every 30 s
+  stress        steady mix with no think time, for the scaling experiment
 
 Besides Locust's normal POST rows (time until response headers), every
 request records two extra rows:
@@ -20,7 +21,7 @@ import json
 import os
 import time
 
-from locust import HttpUser, LoadTestShape, between, events, task
+from locust import HttpUser, LoadTestShape, between, constant, events, task
 
 PROFILE = os.getenv("PROFILE", "steady")
 PROMPT = "Please answer this question about distributed systems in detail. " * 4
@@ -30,6 +31,7 @@ WEIGHTS = {
     "steady": (6, 3, 1),
     "heavy_tenant": (2, 2, 6),
     "bursty": (6, 3, 1),
+    "stress": (6, 3, 1),
 }
 if PROFILE not in WEIGHTS:
     raise SystemExit(f"Unknown PROFILE {PROFILE!r}; use one of {sorted(WEIGHTS)}")
@@ -124,6 +126,12 @@ class HeavyBatch(TenantUser):
     app_id = "heavy-batch"
     max_tokens = 512
     wait_time = between(0.1, 0.5)
+
+
+if PROFILE == "stress":
+    # No think time: every user sends its next request as soon as the last one ends.
+    for user_class in (SupportBot, Summarizer, HeavyBatch):
+        user_class.wait_time = constant(0)
 
 
 if PROFILE == "bursty":

@@ -8,11 +8,17 @@ USERS="${USERS:-50}"
 SPAWN_RATE="${SPAWN_RATE:-10}"
 DURATION="${DURATION:-}"
 REPETITIONS="${REPETITIONS:-3}"
+COMPOSE_OVERLAY="${COMPOSE_OVERLAY:-}"
+PROMETHEUS_URL="${PROMETHEUS_URL:-http://localhost:9090}"
 SYSTEM_STARTED=false
 LOCUST_PID=""
 
 compose() {
-  docker compose -f "$COMPOSE_FILE" "$@"
+  if [ -n "$COMPOSE_OVERLAY" ]; then
+    docker compose -f "$COMPOSE_FILE" -f "$COMPOSE_OVERLAY" "$@"
+  else
+    docker compose -f "$COMPOSE_FILE" "$@"
+  fi
 }
 
 init_experiment() {
@@ -109,6 +115,13 @@ append_summary() {
     printf '\n## %s\n\n' "$label"
     python3 "$ROOT/experiments/summarize.py" --average-label "$label" "${files[@]}"
   } >> "$SUMMARY_FILE"
+}
+
+# record_gateway_cpu <label> <repetition>: CPU used by each gateway during the
+# last run, read from Prometheus. Call it before stop_system.
+record_gateway_cpu() {
+  python3 "$ROOT/experiments/gateway_cpu.py" record "$RUN_ROOT/gateway_cpu.csv" \
+    "$1" "$2" "$PROMETHEUS_URL" "${DURATION:-60s}" "${GATEWAY_CPUS:-none}" || true
 }
 
 analyze_experiment() {

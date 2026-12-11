@@ -93,6 +93,7 @@ loadtest: ## Locust web UI on http://localhost:8089, e.g. make loadtest PROFILE=
 # Experiment settings passed through to the experiment scripts.
 export USERS SPAWN_RATE DURATION REPETITIONS RUN_ID RESULTS_ROOT LOADS REPLICAS PROFILES POLICIES WORKERS FAIL_AT_SECONDS RECOVER_AFTER_SECONDS
 export BURST_BASE_USERS BURST_PEAK_USERS BURST_PERIOD_SECONDS BURST_DURATION_SECONDS
+export GATEWAY_CPUS SCALING_TOKENS_PER_SEC SCALING_TTFT_MS PROMETHEUS_URL
 
 experiment: ## Run a repeatable experiment, e.g. make experiment EXP=exp2_routing
 	bash experiments/run_experiment.sh $(EXP)

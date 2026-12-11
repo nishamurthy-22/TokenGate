@@ -89,7 +89,7 @@ run includes Git/host/parameter metadata, raw CSV files, a Markdown summary,
 machine-readable aggregate CSV, and dependency-free SVG charts.
 
 ```bash
-make experiment EXP=exp1_scaling     # loads 50/100/200, gateway replicas 1/2/4/8
+make experiment EXP=exp1_scaling     # loads 100/200/400, gateway replicas 1/2/4/8, CPU per gateway
 make experiment EXP=exp2_routing     # 3 policies across steady/heavy/bursty traffic
 make experiment EXP=exp3_ratelimit   # overshoot: naive vs atomic Redis limiter
 make experiment EXP=exp4_faults      # backend failure: baseline vs health checks, retries and breaker
