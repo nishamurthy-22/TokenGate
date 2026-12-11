@@ -126,6 +126,14 @@ python3 experiments/summarize.py --average-label round-robin \
 The summary uses `POST` for real request throughput and failures, `TTFT` for
 time to first token, and `FULL` for complete-response latency.
 
+To check how far the gateway's prompt-token estimate (UTF-8 bytes / 4) is from
+a real tokenizer, run this against a local Ollama model:
+
+```bash
+ollama pull llama3.2:3b
+python3 experiments/token_estimate.py
+```
+
 ## How we work
 
 - One branch per task, named `area/short-description` (for example `infra/mock-backend`).

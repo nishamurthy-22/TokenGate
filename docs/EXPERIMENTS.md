@@ -92,3 +92,22 @@ Other controls include `USERS`, `SPAWN_RATE`, `GATEWAYS`, `RESULTS_ROOT`, and
    run directory for traceability.
 6. Preserve raw evidence. If a run is invalid, document why and create a new
    run rather than editing the CSV files.
+
+## Prompt token estimate check
+
+The gateway reserves tokens before a reply exists, using an estimate of the
+prompt size: UTF-8 bytes divided by 4. `experiments/token_estimate.py` measures
+how far that estimate is from a real tokenizer for English, code, JSON, IDs and
+numbers, Spanish, Hindi and Chinese prompts. It needs a local Ollama model:
+
+```bash
+ollama pull llama3.2:3b
+python3 experiments/token_estimate.py
+```
+
+It writes `token_estimate.csv` and `summary.md` under
+`experiments/runs/token_estimate/<time>/`. Counts come from Ollama's raw
+`/api/generate` endpoint, so the chat template's extra tokens are not included;
+consecutive prompts that share a prefix can be off by a token or two because of
+Ollama's prompt cache. Set `OLLAMA_URL` or `OLLAMA_MODEL` to use another server
+or model.
