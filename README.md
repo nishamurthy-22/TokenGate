@@ -56,6 +56,20 @@ curl -N http://localhost:8080/v1/chat/completions \
   -d '{"messages":[{"role":"user","content":"hello"}],"max_tokens":10}'
 ```
 
+## Run with a real local LLM
+
+The default stack still uses deterministic mock backends so experiments remain
+repeatable. To send prompts through TokenGate to a free local Ollama model, use
+the separate provider-adapter stack:
+
+```bash
+ollama pull llama3.2:3b
+make up-ollama
+```
+
+See [docs/OLLAMA.md](docs/OLLAMA.md) for installation, readiness checks, model
+selection, a complete request example, and shutdown instructions.
+
 | Service | Address |
 |---|---|
 | Gateways (through nginx) | http://localhost:8080 |
@@ -63,7 +77,7 @@ curl -N http://localhost:8080/v1/chat/completions \
 | Prometheus | http://localhost:9090 |
 | Mock backends (fault injection) | http://localhost:9001, http://localhost:9002 |
 
-Change settings with environment variables, for example `make up GATEWAYS=4 POLICY=round_robin`. All settings are listed in [docs/DESIGN.md](docs/DESIGN.md), section 8.
+Change settings with environment variables, for example `make up GATEWAYS=4 POLICY=round_robin`. Circuit breakers are enabled by default; use `CIRCUIT_BREAKER=false` for a fault-tolerance baseline. All settings are listed in [docs/DESIGN.md](docs/DESIGN.md), section 8.
 
 ## Experiments
 

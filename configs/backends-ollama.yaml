@@ -1,0 +1,4 @@
+# Real local model backend reached through the OpenAI-compatible adapter.
+backends:
+  - id: ollama
+    url: http://ollama-adapter:9000

@@ -65,6 +65,12 @@ func New(cfg config.Gateway, quotas map[string]config.Quota, pool *routing.Pool,
 	if cfg.FailMode == "fail_local" {
 		g.fallback = ratelimit.NewLocal(quotas, cfg.GatewayCount)
 	}
+	if cfg.CircuitBreaker {
+		pool.ConfigureCircuitBreakers(cfg.BreakerFailureThreshold, cfg.BreakerOpenTimeout)
+	}
+	for _, backend := range pool.All() {
+		g.updateBreakerGauge(backend)
+	}
 	return g, nil
 }
 

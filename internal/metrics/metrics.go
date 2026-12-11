@@ -57,7 +57,7 @@ var (
 
 	BackendOutstandingTokens = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "tg_backend_outstanding_tokens",
-		Help: "Reserved tokens in flight from this gateway to each backend.",
+		Help: "Reserved tokens not yet streamed back, from this gateway to each backend.",
 	}, []string{"gateway_id", "backend"})
 
 	BackendHealthy = promauto.NewGaugeVec(prometheus.GaugeOpts{

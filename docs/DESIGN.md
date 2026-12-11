@@ -156,7 +156,7 @@ type Backend struct {
     ID                string
     URL               string
     OpenRequests      atomic.Int64 // requests in flight from this gateway
-    OutstandingTokens atomic.Int64 // reserved tokens in flight from this gateway
+    OutstandingTokens atomic.Int64 // reserved tokens not yet streamed back, from this gateway
 }
 
 type Policy interface {
@@ -166,6 +166,8 @@ type Policy interface {
 ```
 
 Implementations, chosen with `POLICY`: `round_robin`, `least_requests`, `least_tokens`.
+
+`least_tokens` counts the work left on each backend: a request adds its reservation when it is sent and subtracts one for every token streamed back, so a nearly finished request no longer counts at full weight.
 
 Each gateway only sees its own in-flight load. Gateways do not share load information.
 
@@ -226,8 +228,11 @@ Switches are environment variables, so Docker Compose and experiment scripts can
 | `GATEWAY_COUNT` | 1 | Used by `local` and `fail_local` to split budgets |
 | `CLOCK_SOURCE` | `redis` | `redis`, `local` |
 | `CLOCK_SKEW_MS` | 0 | Only used when `CLOCK_SOURCE=local` |
-| `HEALTH_CHECKS` | `true` | `false` turns off active health checks (baseline for the fault experiment) |
+| `HEALTH_CHECKS` | `true` | `false` turns off active health checks |
 | `MAX_RETRIES` | 1 | Retries on another backend before the first token; 0 turns retries off |
+| `CIRCUIT_BREAKER` | `true` | `false` disables request-failure circuit breakers |
+| `BREAKER_FAILURE_THRESHOLD` | 5 | Consecutive backend request failures before opening the breaker |
+| `BREAKER_OPEN_MS` | 10000 | Time the breaker remains open before allowing one half-open trial |
 | `BACKENDS_FILE` | `configs/backends.yaml` | |
 | `QUOTAS_FILE` | `configs/quotas.yaml` | |
 
