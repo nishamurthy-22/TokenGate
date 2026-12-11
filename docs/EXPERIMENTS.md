@@ -17,6 +17,7 @@ make experiment EXP=exp1_scaling
 | `exp2_routing` | steady, heavy-tenant, bursty × round-robin, least-requests, least-tokens | 60 seconds × 3 |
 | `exp3_ratelimit` | 1, 10, 50, 100 workers × naive and atomic Redis | 3 benchmark runs |
 | `exp4_faults` | baseline vs health checks + retry + circuit breaker | 90 seconds × 3 |
+| `exp5_infra_faults` | one gateway killed; Redis outage with fail-closed/open/local | 60 seconds × 3 |
 
 The fault experiment injects a backend failure after 30 seconds and recovers it
 30 seconds later. The baseline explicitly disables all three resilience
@@ -60,6 +61,9 @@ WORKERS=10 REPETITIONS=1 make experiment EXP=exp3_ratelimit
 
 REPETITIONS=1 DURATION=12s FAIL_AT_SECONDS=3 RECOVER_AFTER_SECONDS=3 \
   make experiment EXP=exp4_faults
+
+REPETITIONS=1 DURATION=12s FAULT_AT_SECONDS=3 FAULT_DURATION_SECONDS=3 \
+  make experiment EXP=exp5_infra_faults
 ```
 
 Other controls include `USERS`, `SPAWN_RATE`, `GATEWAYS`, `RESULTS_ROOT`, and
