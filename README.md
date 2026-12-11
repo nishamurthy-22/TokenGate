@@ -37,13 +37,15 @@ This is the final project for our distributed systems course at Northeastern Uni
 
 ## Getting started
 
-Requirements: Go (version in `go.mod`), Docker with Docker Compose, Python 3.
+Requirements: Go (version in `go.mod`), Docker with Docker Compose, and Python 3.9 or newer.
 
 ```bash
-make tidy                               # first time only: download dependencies
+python3 -m venv .venv                   # first time only
+source .venv/bin/activate
+pip install -r loadtest/requirements.txt
+make tidy                               # download Go dependencies
 make check                              # format check, vet and tests (same as CI)
 make up                                 # start the whole system (2 gateways)
-pip install -r loadtest/requirements.txt
 make loadtest                           # Locust web UI on http://localhost:8089
 make down
 ```
@@ -81,14 +83,28 @@ Change settings with environment variables, for example `make up GATEWAYS=4 POLI
 
 ## Experiments
 
+Each experiment defaults to three repetitions and writes to a new, timestamped
+directory under `experiments/runs/`; prior evidence is never overwritten. Every
+run includes Git/host/parameter metadata, raw CSV files, a Markdown summary,
+machine-readable aggregate CSV, and dependency-free SVG charts.
+
 ```bash
-make experiment EXP=exp1_scaling     # 1 vs 2 gateway replicas
-make experiment EXP=exp2_routing     # round robin vs least requests vs least tokens
+make experiment EXP=exp1_scaling     # loads 50/100/200, gateway replicas 1/2/4/8
+make experiment EXP=exp2_routing     # 3 policies across steady/heavy/bursty traffic
 make experiment EXP=exp3_ratelimit   # overshoot: naive vs atomic Redis limiter
-make experiment EXP=exp4_faults      # backend failure with and without health checks and retries
+make experiment EXP=exp4_faults      # backend failure: baseline vs health checks, retries and breaker
 ```
 
-Results are saved under `experiments/<experiment>/results/`.
+The full default matrix takes time. Use a small override while developing:
+
+```bash
+LOADS=10 REPLICAS=1 REPETITIONS=1 DURATION=10s \
+  make experiment EXP=exp1_scaling
+```
+
+See [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) for the complete matrices,
+output layout, controls, and final evidence procedure. The original
+`experiments/<experiment>/results/` files remain as preliminary evidence.
 
 Locust records `POST`, `TTFT`, and `FULL` events for each logical request. Use
 the included summarizer instead of Locust's `Aggregated` row, which combines

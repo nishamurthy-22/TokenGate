@@ -129,14 +129,23 @@ class HeavyBatch(TenantUser):
 if PROFILE == "bursty":
 
     class BurstShape(LoadTestShape):
-        """20 users, jumping to 100 users for 10 s out of every 30 s."""
+        """Configurable baseline with a periodic higher-load burst."""
 
         duration = float(os.getenv("DURATION_SECONDS", "180"))
+        base_users = int(os.getenv("BURST_BASE_USERS", "20"))
+        peak_users = int(os.getenv("BURST_PEAK_USERS", "100"))
+        period = float(os.getenv("BURST_PERIOD_SECONDS", "30"))
+        burst_duration = float(os.getenv("BURST_DURATION_SECONDS", "10"))
+
+        if period <= 0 or burst_duration <= 0 or burst_duration > period:
+            raise SystemExit("burst duration must be > 0 and <= burst period")
+        if base_users < 1 or peak_users < base_users:
+            raise SystemExit("burst users must satisfy peak >= base >= 1")
 
         def tick(self):
             t = self.get_run_time()
             if t > self.duration:
                 return None
-            if t % 30 >= 20:
-                return (100, 100)
-            return (20, 50)
+            if t % self.period >= self.period - self.burst_duration:
+                return (self.peak_users, self.peak_users)
+            return (self.base_users, self.peak_users)

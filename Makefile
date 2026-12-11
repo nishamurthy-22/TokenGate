@@ -90,7 +90,11 @@ logs-ollama: ## Follow Ollama-backed TokenGate container logs
 loadtest: ## Locust web UI on http://localhost:8089, e.g. make loadtest PROFILE=bursty
 	PROFILE=$(PROFILE) locust -f loadtest/locustfile.py --host $(LB_URL)
 
-experiment: ## Run an experiment, e.g. make experiment EXP=exp2_routing
+# Experiment settings passed through to the experiment scripts.
+export USERS SPAWN_RATE DURATION REPETITIONS RUN_ID RESULTS_ROOT LOADS REPLICAS PROFILES POLICIES WORKERS FAIL_AT_SECONDS RECOVER_AFTER_SECONDS
+export BURST_BASE_USERS BURST_PEAK_USERS BURST_PERIOD_SECONDS BURST_DURATION_SECONDS
+
+experiment: ## Run a repeatable experiment, e.g. make experiment EXP=exp2_routing
 	bash experiments/run_experiment.sh $(EXP)
 
 clean: ## Remove build output
