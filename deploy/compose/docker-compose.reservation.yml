@@ -1,0 +1,13 @@
+# Overlay for the reservation experiment (experiments/exp6_reservation/run.sh).
+# Real models usually stop long before max_tokens, so here the mock backends
+# reply with 5% to 30% of max_tokens instead of the default 20% to 100%.
+services:
+  backend-fast:
+    environment:
+      OUTPUT_MIN_FRAC: ${RESERVATION_OUTPUT_MIN_FRAC:-0.05}
+      OUTPUT_MAX_FRAC: ${RESERVATION_OUTPUT_MAX_FRAC:-0.3}
+
+  backend-slow:
+    environment:
+      OUTPUT_MIN_FRAC: ${RESERVATION_OUTPUT_MIN_FRAC:-0.05}
+      OUTPUT_MAX_FRAC: ${RESERVATION_OUTPUT_MAX_FRAC:-0.3}

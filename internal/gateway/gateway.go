@@ -32,6 +32,7 @@ type Gateway struct {
 	policy   routing.Policy
 	limiter  ratelimit.Limiter
 	fallback ratelimit.Limiter // used only with fail_local
+	replies  *replyEstimator   // used only with RESERVE_MODE=average
 	client   *http.Client
 
 	firstTokenTimeout time.Duration
@@ -45,6 +46,11 @@ func New(cfg config.Gateway, quotas map[string]config.Quota, pool *routing.Pool,
 	case "fail_closed", "fail_open", "fail_local":
 	default:
 		return nil, fmt.Errorf("unknown fail mode %q", cfg.FailMode)
+	}
+	switch cfg.ReserveMode {
+	case "", "max", "average":
+	default:
+		return nil, fmt.Errorf("unknown reserve mode %q", cfg.ReserveMode)
 	}
 	transport := &http.Transport{
 		DialContext:         (&net.Dialer{Timeout: time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -64,6 +70,9 @@ func New(cfg config.Gateway, quotas map[string]config.Quota, pool *routing.Pool,
 	}
 	if cfg.FailMode == "fail_local" {
 		g.fallback = ratelimit.NewLocal(quotas, cfg.GatewayCount)
+	}
+	if cfg.ReserveMode == "average" {
+		g.replies = newReplyEstimator(cfg.ReserveMargin)
 	}
 	if cfg.CircuitBreaker {
 		pool.ConfigureCircuitBreakers(cfg.BreakerFailureThreshold, cfg.BreakerOpenTimeout)
@@ -123,13 +132,19 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Reserve the worst case: estimated prompt plus the maximum reply length.
+	// The worst case is the estimated prompt plus the maximum reply length.
+	// A request that could not fit even in a full bucket is refused.
 	promptTokens := req.EstimatePromptTokens()
 	cost := promptTokens + req.MaxTokens
 	if float64(cost) > quota.Capacity {
 		status = g.reject(w, http.StatusTooManyRequests, api.ErrExceedsCapacity,
 			fmt.Sprintf("request needs %d tokens but the app's capacity is %.0f", cost, quota.Capacity), appLabel)
 		return
+	}
+	// By default the worst case is reserved. In average mode only the app's
+	// usual reply length (plus a margin) is held; settle charges any extra.
+	if g.replies != nil {
+		cost = promptTokens + g.replies.replyTokens(appID, req.MaxTokens)
 	}
 
 	holder, admitted, unavailable := g.reserve(r.Context(), appID, reqID, cost)
@@ -168,6 +183,9 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		status = "partial" // stream started, then the backend failed
 	}
 
+	if g.replies != nil && res.gotFinal && res.err == nil {
+		g.replies.observe(appID, res.usage.CompletionTokens)
+	}
 	if holder != nil {
 		g.settle(holder, appID, reqID, cost, res.used(promptTokens), appLabel)
 	}

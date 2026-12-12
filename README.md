@@ -94,6 +94,7 @@ make experiment EXP=exp2_routing     # 3 policies across steady/heavy/bursty tra
 make experiment EXP=exp3_ratelimit   # overshoot: naive vs atomic Redis limiter
 make experiment EXP=exp4_faults      # backend failure: baseline vs health checks, retries and breaker
 make experiment EXP=exp5_infra_faults # gateway death and Redis fail-mode behavior
+make experiment EXP=exp6_reservation  # burst with real quotas: reserve max_tokens vs average reply
 ```
 
 The full default matrix takes time. Use a small override while developing:

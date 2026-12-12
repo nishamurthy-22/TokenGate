@@ -63,9 +63,10 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
-		log.Printf("gateway %s on :%s policy=%s limiter=%s fail_mode=%s health_checks=%t retries=%d breaker=%t breaker_threshold=%d breaker_open=%s backends=%d apps=%d",
+		log.Printf("gateway %s on :%s policy=%s limiter=%s fail_mode=%s health_checks=%t retries=%d breaker=%t breaker_threshold=%d breaker_open=%s reserve_mode=%s reserve_margin=%.2f backends=%d apps=%d",
 			cfg.ID, cfg.Port, cfg.Policy, cfg.Limiter, cfg.FailMode, cfg.HealthChecks, cfg.MaxRetries,
-			cfg.CircuitBreaker, cfg.BreakerFailureThreshold, cfg.BreakerOpenTimeout, len(backends), len(quotas))
+			cfg.CircuitBreaker, cfg.BreakerFailureThreshold, cfg.BreakerOpenTimeout,
+			cfg.ReserveMode, cfg.ReserveMargin, len(backends), len(quotas))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server error: %v", err)
 		}
