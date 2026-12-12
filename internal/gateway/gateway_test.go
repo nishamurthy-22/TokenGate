@@ -363,3 +363,114 @@ func TestOutstandingTokensCountRemainingWork(t *testing.T) {
 		t.Fatalf("outstanding tokens after the request = %d, want 0", got)
 	}
 }
+
+// recordingLimiter admits everything and remembers what was reserved and
+// settled, in order.
+type recordingLimiter struct {
+	mu       sync.Mutex
+	reserved []int
+	settled  [][2]int // reserved, used
+}
+
+func (l *recordingLimiter) Reserve(_ context.Context, _, _ string, cost int) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reserved = append(l.reserved, cost)
+	return true, nil
+}
+
+func (l *recordingLimiter) Settle(_ context.Context, _, _ string, reserved, used int) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.settled = append(l.settled, [2]int{reserved, used})
+	return nil
+}
+
+// waitSettled waits until n requests have been settled (the gateway settles
+// just after the client has read the final event) and returns the last one.
+func (l *recordingLimiter) waitSettled(t *testing.T, n int) (reserved int, settled [2]int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		l.mu.Lock()
+		done := len(l.settled) >= n
+		if done {
+			reserved, settled = l.reserved[len(l.reserved)-1], l.settled[len(l.settled)-1]
+		}
+		l.mu.Unlock()
+		if done {
+			return reserved, settled
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("request %d was never settled", n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestAverageReserveMode(t *testing.T) {
+	// Every reply is a quarter of max_tokens: max_tokens 40 gives 10 tokens.
+	backend := httptest.NewServer(mock.NewServer(mock.Config{
+		ID: "m", TokensPerSec: 10000, OutputMinFrac: 0.25, OutputMaxFrac: 0.25,
+		Seed: 1, MaxConcurrency: 8, MaxQueue: 16,
+	}).Handler())
+	t.Cleanup(backend.Close)
+
+	lim := &recordingLimiter{}
+	gw := startGateway(t, []*httptest.Server{backend}, lim, bigQuota, func(c *config.Gateway) {
+		c.ReserveMode = "average"
+		c.ReserveMargin = 1.25
+	})
+	sent := 0
+	send := func(maxTokens int) (reserved int, settled [2]int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"messages":[{"role":"user","content":"hi"}],"max_tokens":%d}`, maxTokens)
+		resp := chat(t, gw.URL, "app", body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+		readStream(t, resp)
+		sent++
+		return lim.waitSettled(t, sent)
+	}
+
+	// Warm-up: the full worst case is reserved ("hi" is 1 prompt token).
+	for i := 0; i < replyWarmup; i++ {
+		if reserved, settled := send(40); reserved != 41 || settled != [2]int{41, 11} {
+			t.Fatalf("warm-up request %d: reserved %d, settled %v", i, reserved, settled)
+		}
+	}
+
+	// Afterwards only 1 + ceil(10 x 1.25) = 14 is held, and 3 is refunded.
+	if reserved, settled := send(40); reserved != 14 || settled != [2]int{14, 11} {
+		t.Fatalf("after warm-up: reserved %d, settled %v", reserved, settled)
+	}
+
+	// A reply much longer than usual still reserves 14; settle is told the
+	// real usage (1 + 100) so the extra is charged as overshoot.
+	if reserved, settled := send(400); reserved != 14 || settled != [2]int{14, 101} {
+		t.Fatalf("long reply: reserved %d, settled %v", reserved, settled)
+	}
+}
+
+func TestAverageModeStillRefusesOverCapacity(t *testing.T) {
+	quotas := map[string]config.Quota{"app": {Capacity: 100}}
+	gw := startGateway(t, []*httptest.Server{startMock(t, "m")}, ratelimit.NewLocal(quotas, 1), quotas,
+		func(c *config.Gateway) { c.ReserveMode = "average" })
+	resp := chat(t, gw.URL, "app", `{"messages":[{"role":"user","content":"hi"}],"max_tokens":200}`)
+	if resp.StatusCode != http.StatusTooManyRequests || errorCode(t, resp) != api.ErrExceedsCapacity {
+		t.Fatalf("expected 429 exceeds_capacity, got %d", resp.StatusCode)
+	}
+}
+
+func TestUnknownReserveMode(t *testing.T) {
+	pool := routing.NewPool([]config.BackendConfig{{ID: "b0", URL: "http://127.0.0.1:1"}})
+	policy, err := routing.NewPolicy("round_robin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Gateway{ID: "gw-test", FailMode: "fail_closed", GatewayCount: 1, ReserveMode: "median"}
+	if _, err := New(cfg, bigQuota, pool, policy, ratelimit.Noop{}); err == nil {
+		t.Fatal("expected an error for an unknown reserve mode")
+	}
+}

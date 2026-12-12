@@ -174,7 +174,9 @@ Each gateway only sees its own in-flight load. Gateways do not share load inform
 ## 6. Rate limiting
 
 - Algorithm: token bucket per application, with `capacity` (maximum burst) and `refill_per_sec`.
-- Cost of a request: estimated prompt tokens + `max_tokens`. Reserved before forwarding.
+- Cost of a request: estimated prompt tokens + `max_tokens` (`RESERVE_MODE=max`, the default). Reserved before forwarding.
+- A request whose worst case (prompt + `max_tokens`) is larger than the app's capacity is always refused with `exceeds_capacity`.
+- `RESERVE_MODE=average` reserves less: estimated prompt tokens + `RESERVE_MARGIN` × the app's average reply length, never more than `max_tokens`. Most replies are much shorter than `max_tokens`, so reserving the maximum holds budget that is refunded a moment later and can reject requests that would have fit. Each gateway keeps its own moving average per app from the replies it finished (weight 0.1). Until an app has 20 finished replies on that gateway, the full `max_tokens` is reserved. A reply longer than the reservation is charged at settle like any other overshoot. The `least_tokens` routing policy counts the same, smaller reservation.
 - Settle: refund `reserved - used`, never above capacity. If `used > reserved`, the extra is charged and the bucket may go below zero; this is recorded as overshoot.
 - The bucket is refilled lazily inside the Lua script on every reserve and settle.
 - Clock: the Lua script uses Redis `TIME`. For the clock drift experiment, `CLOCK_SOURCE=local` passes the gateway's own time (plus `CLOCK_SKEW_MS`) to the script instead.
@@ -235,6 +237,8 @@ Switches are environment variables, so Docker Compose and experiment scripts can
 | `BREAKER_OPEN_MS` | 10000 | Time the breaker remains open before allowing one half-open trial |
 | `BACKENDS_FILE` | `configs/backends.yaml` | |
 | `QUOTAS_FILE` | `configs/quotas.yaml` | |
+| `RESERVE_MODE` | `max` | `max` reserves prompt + `max_tokens`; `average` reserves prompt + margin × the app's average reply (section 6) |
+| `RESERVE_MARGIN` | 1.25 | Used by `average`; values below 1 fall back to 1.25 |
 
 ### `configs/backends.yaml`
 

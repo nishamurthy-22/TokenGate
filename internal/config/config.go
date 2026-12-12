@@ -134,6 +134,8 @@ type Gateway struct {
 	CircuitBreaker          bool
 	BreakerFailureThreshold int
 	BreakerOpenTimeout      time.Duration
+	ReserveMode             string
+	ReserveMargin           float64
 }
 
 // LoadGateway reads gateway settings from environment variables.
@@ -154,6 +156,12 @@ func LoadGateway() Gateway {
 	if breakerOpenMS < 1 {
 		breakerOpenMS = 10000
 	}
+	// Average mode reserves margin x the app's average reply, so a margin
+	// below 1 would under-reserve on purpose. Fall back to the default.
+	reserveMargin := EnvFloat("RESERVE_MARGIN", 1.25)
+	if reserveMargin < 1 {
+		reserveMargin = 1.25
+	}
 	return Gateway{
 		ID:                      Env("GATEWAY_ID", Hostname()),
 		Port:                    Env("PORT", "8000"),
@@ -171,5 +179,7 @@ func LoadGateway() Gateway {
 		CircuitBreaker:          EnvBool("CIRCUIT_BREAKER", true),
 		BreakerFailureThreshold: breakerThreshold,
 		BreakerOpenTimeout:      time.Duration(breakerOpenMS) * time.Millisecond,
+		ReserveMode:             Env("RESERVE_MODE", "max"),
+		ReserveMargin:           reserveMargin,
 	}
 }

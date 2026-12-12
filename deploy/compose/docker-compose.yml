@@ -56,6 +56,8 @@ services:
       CLOCK_SOURCE: ${CLOCK_SOURCE:-redis}
       CLOCK_SKEW_MS: ${CLOCK_SKEW_MS:-0}
       QUOTAS_FILE: ${QUOTAS_FILE:-configs/quotas.yaml}
+      RESERVE_MODE: ${RESERVE_MODE:-max}
+      RESERVE_MARGIN: ${RESERVE_MARGIN:-1.25}
     deploy:
       replicas: ${GATEWAYS:-2}
     expose:

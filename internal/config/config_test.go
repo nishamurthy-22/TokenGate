@@ -33,3 +33,26 @@ func TestLoadGatewayRejectsInvalidBreakerDurations(t *testing.T) {
 		t.Fatalf("invalid values did not fall back to defaults: %+v", cfg)
 	}
 }
+
+func TestLoadGatewayReserveDefaults(t *testing.T) {
+	t.Setenv("RESERVE_MODE", "")
+	t.Setenv("RESERVE_MARGIN", "")
+	cfg := LoadGateway()
+	if cfg.ReserveMode != "max" || cfg.ReserveMargin != 1.25 {
+		t.Fatalf("unexpected reserve defaults: mode=%q margin=%v", cfg.ReserveMode, cfg.ReserveMargin)
+	}
+}
+
+func TestLoadGatewayReserveOverrides(t *testing.T) {
+	t.Setenv("RESERVE_MODE", "average")
+	t.Setenv("RESERVE_MARGIN", "1.5")
+	cfg := LoadGateway()
+	if cfg.ReserveMode != "average" || cfg.ReserveMargin != 1.5 {
+		t.Fatalf("unexpected reserve overrides: mode=%q margin=%v", cfg.ReserveMode, cfg.ReserveMargin)
+	}
+
+	t.Setenv("RESERVE_MARGIN", "0.5")
+	if got := LoadGateway().ReserveMargin; got != 1.25 {
+		t.Fatalf("margin below 1 should fall back to 1.25, got %v", got)
+	}
+}

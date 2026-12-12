@@ -13,6 +13,7 @@ GATEWAYS     ?= 2
 # Passed through to Docker Compose (see docs/DESIGN.md, section 8).
 export GATEWAYS POLICY LIMITER FAIL_MODE HEALTH_CHECKS MAX_RETRIES CIRCUIT_BREAKER BREAKER_FAILURE_THRESHOLD BREAKER_OPEN_MS QUOTAS_FILE CLOCK_SOURCE CLOCK_SKEW_MS
 export PROVIDER_BASE_URL PROVIDER_MODEL PROVIDER_TIMEOUT
+export RESERVE_MODE RESERVE_MARGIN
 
 .DEFAULT_GOAL := help
 .PHONY: help tidy build test test-redis vet fmt fmt-check check run-gateway run-mock up down logs ps loadtest experiment clean
